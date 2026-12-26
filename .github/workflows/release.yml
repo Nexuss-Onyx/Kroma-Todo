@@ -42,7 +42,7 @@ jobs:
             build-essential
 
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build Linux bundles (.AppImage & .deb)
         env:
@@ -103,7 +103,7 @@ jobs:
           workspaces: src-tauri
 
       - name: Install frontend dependencies
-        run: npm install --no-audit --no-fund
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Initialize Tauri Android & apply Kroma Todo icons
         run: |

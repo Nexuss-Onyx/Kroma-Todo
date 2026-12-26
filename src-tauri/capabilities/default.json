@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for Kroma Todo across Linux desktop and Android",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}

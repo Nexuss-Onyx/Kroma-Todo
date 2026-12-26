@@ -1,0 +1,19 @@
+[package]
+name = "kroma-todo"
+version = "1.0.0"
+description = "Kroma Todo — sleek monochrome chromium task workspace"
+authors = ["nexuss-onyx"]
+edition = "2021"
+
+[lib]
+name = "kroma_todo_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-edge-to-edge = "0.3.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

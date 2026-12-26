@@ -1,0 +1,36 @@
+kind: wasmer.io/App.v0
+name: kroma-todo
+owner: nexuss0781
+package: .
+domains:
+- kroma-todo.wasmer.app
+locality:
+  regions:
+  - fr-roub1
+env:
+  NODE_ENV: production
+  KROMA_DATA_DIR: /data
+  PORT: '8080'
+volumes:
+- name: data
+  mount: /data
+annotations:
+  anybuild.run/config:
+    bun_version: '1'
+    edgejs_enable: true
+    edgejs_precompile: true
+    name: out
+    node_build_command: bun run build
+    node_framework: vite
+    node_install_inputs:
+    - package.json
+    node_package_manager: bun
+    node_package_name: kroma-todo
+    node_remove_native_binaries: true
+    node_server: express
+    static_dir: dist
+    commands:
+      start: node server.mjs
+  anybuild.run/provider: node
+  anybuild.run/version: 0.35.0
+  wasmer.io/version: 7.6.0

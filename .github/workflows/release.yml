@@ -1,0 +1,187 @@
+name: Build & Release Kroma Todo
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Linux Tauri dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libxdo-dev \
+            libssl-dev \
+            file \
+            build-essential
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Linux bundles (.AppImage & .deb)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: npx tauri build --bundles deb,appimage --ci
+
+      - name: Stage Linux artifacts
+        run: |
+          mkdir -p dist-artifacts
+          find src-tauri/target/release/bundle/appimage -name '*.AppImage' -exec cp {} dist-artifacts/Kroma-Todo-v1.0.0-linux-x86_64.AppImage \;
+          find src-tauri/target/release/bundle/deb -name '*.deb' -exec cp {} dist-artifacts/Kroma-Todo-v1.0.0-linux-amd64.deb \;
+          ls -lh dist-artifacts/
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundles
+          path: dist-artifacts/*
+
+  build-android:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK platforms, Build Tools & NDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "platforms;android-34" "build-tools;35.0.0" "ndk;27.1.12297093"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.1.12297093" >> $GITHUB_ENV
+
+      - name: Setup Rust stable & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Initialize Tauri Android & apply Kroma Todo icons
+        run: |
+          npx tauri android init --ci --skip-targets-install
+          npx tauri icon src-tauri/app-icon.png
+
+      - name: Build Android APKs (Android 7.0+ / API 24+)
+        run: npx tauri android build -t aarch64 -t armv7 -t x86_64 --apk --ci
+
+      - name: Sign & stage Android APKs
+        run: |
+          mkdir -p dist-artifacts
+          BUILD_TOOLS_DIR="$ANDROID_HOME/build-tools/35.0.0"
+          KEYSTORE_PATH="$RUNNER_TEMP/kroma-release.keystore"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE_PATH" \
+            -alias kroma-release \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass kroma-todo-release -keypass kroma-todo-release \
+            -dname "CN=Kroma Todo, O=nexuss-onyx, C=US"
+
+          shopt -s nullglob
+          for apk in src-tauri/gen/android/app/build/outputs/apk/*/*/*.apk; do
+            base=$(basename "$apk")
+            if [[ "$base" == *unsigned* ]]; then
+              aligned="$RUNNER_TEMP/aligned-$base"
+              signed="dist-artifacts/Kroma-Todo-v1.0.0-${base/-unsigned/}"
+              "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$apk" "$aligned"
+              "$BUILD_TOOLS_DIR/apksigner" sign \
+                --ks "$KEYSTORE_PATH" \
+                --ks-key-alias kroma-release \
+                --ks-pass pass:kroma-todo-release \
+                --key-pass pass:kroma-todo-release \
+                --out "$signed" \
+                "$aligned"
+              "$BUILD_TOOLS_DIR/apksigner" verify "$signed"
+            else
+              cp "$apk" "dist-artifacts/Kroma-Todo-v1.0.0-$base"
+            fi
+          done
+          ls -lh dist-artifacts/
+
+      - name: Upload Android APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: dist-artifacts/*
+
+  publish-release:
+    needs: [build-linux, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Linux bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-bundles
+          path: release-assets
+
+      - name: Download Android APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apks
+          path: release-assets
+
+      - name: List release assets
+        run: ls -lh release-assets/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Kroma Todo v1.0.0
+          body: |
+            Kroma Todo v1.0.0 — Monochrome Chromium Local-First Workspace with real-time Wasmer cloud sync.
+
+            - **Android (7.0+ / API 24+)**: Install the signed `.apk` directly on arm64/armv7/x86_64 devices.
+            - **Linux (x86_64)**: `.AppImage` and `.deb` packages.
+          files: release-assets/*
+          draft: false
+          prerelease: false
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

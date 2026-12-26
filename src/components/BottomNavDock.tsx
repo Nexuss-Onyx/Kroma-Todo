@@ -33,7 +33,8 @@ export function BottomNavDock({ activeTab, theme, onSelectTab }: BottomNavDockPr
     <nav
       aria-label="Primary navigation"
       data-testid="bottom-nav-dock"
-      className="glass-panel-strong specular-rim fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full p-1.5"
+      className="glass-panel-strong specular-rim fixed left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full p-1.5"
+      style={{ bottom: 'calc(1rem + var(--kroma-safe-bottom))' }}
     >
       {items.map((item) => {
         const active = isSelected(item.id);

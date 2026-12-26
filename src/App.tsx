@@ -60,6 +60,20 @@ import { BottomNavDock } from './components/BottomNavDock';
 import { PortalPopover } from './components/PortalPopover';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ContextActionModal, type ContextModalTarget } from './components/ContextActionModal';
+import { CloudSyncIndicator } from './components/CloudSyncIndicator';
+import {
+  type CloudSyncStatus,
+  SYNC_CLIENT_ID,
+  fetchCloudWorkspace,
+  getStoredPendingSync,
+  getStoredRevision,
+  getSyncApiBase,
+  isValidWorkspaceState,
+  normalizeWorkspaceState,
+  pushCloudWorkspace,
+  setStoredPendingSync,
+  setStoredRevision,
+} from './utils/cloudSync';
 
 const STORAGE_KEY = 'kroma.workspace.v1';
 
@@ -146,14 +160,231 @@ export default function App() {
     }
   }, [state.theme]);
 
-  // Persist to localStorage
+  const apiBase = useMemo(() => getSyncApiBase(), []);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'waiting'
+  );
+  const skipNextSyncRef = useRef(false);
+  const syncPendingRef = useRef<boolean>(getStoredPendingSync());
+  const syncRevisionRef = useRef<number>(getStoredRevision());
+  const hasHydratedOnceRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const queuedFollowupRef = useRef(false);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const applyRemoteState = useCallback((remoteState: WorkspaceState, revision: number) => {
+    syncRevisionRef.current = revision;
+    setStoredRevision(revision);
+    syncPendingRef.current = false;
+    setStoredPendingSync(false);
+    skipNextSyncRef.current = true;
+    setState(remoteState);
+  }, []);
+
+  const syncWithCloud = useCallback(
+    async (options?: { showSpinnerWhenClean?: boolean }) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+
+      if (syncInFlightRef.current) {
+        queuedFollowupRef.current = true;
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      const pushingLocal = syncPendingRef.current;
+      if (pushingLocal || options?.showSpinnerWhenClean) {
+        setSyncStatus('queued');
+      }
+
+      try {
+        if (syncPendingRef.current) {
+          const snapshot = stateRef.current;
+          const res = await pushCloudWorkspace(apiBase, snapshot);
+          if (stateRef.current === snapshot) {
+            syncPendingRef.current = false;
+            setStoredPendingSync(false);
+          } else {
+            queuedFollowupRef.current = true;
+          }
+          if (res.revision > syncRevisionRef.current) {
+            syncRevisionRef.current = res.revision;
+            setStoredRevision(res.revision);
+          }
+          hasHydratedOnceRef.current = true;
+          setSyncStatus('synced');
+        } else {
+          const remote = await fetchCloudWorkspace(apiBase);
+          if (!remote) {
+            setSyncStatus(
+              typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'waiting'
+            );
+            return;
+          }
+          if (remote.state) {
+            if (!hasHydratedOnceRef.current || remote.revision > syncRevisionRef.current) {
+              applyRemoteState(remote.state, remote.revision);
+            } else if (remote.revision === syncRevisionRef.current) {
+              setStoredRevision(remote.revision);
+            }
+            hasHydratedOnceRef.current = true;
+            setSyncStatus('synced');
+          } else {
+            const pushed = await pushCloudWorkspace(apiBase, stateRef.current);
+            syncRevisionRef.current = pushed.revision;
+            setStoredRevision(pushed.revision);
+            hasHydratedOnceRef.current = true;
+            setSyncStatus('synced');
+          }
+        }
+      } catch {
+        setSyncStatus(
+          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'waiting'
+        );
+      } finally {
+        syncInFlightRef.current = false;
+        if (queuedFollowupRef.current && (typeof navigator === 'undefined' || navigator.onLine)) {
+          queuedFollowupRef.current = false;
+          void syncWithCloud();
+        }
+      }
+    },
+    [apiBase, applyRemoteState]
+  );
+
+  // Initial local-first cloud reconciliation + online/offline & foreground focus sync
+  useEffect(() => {
+    void syncWithCloud({ showSpinnerWhenClean: true });
+
+    const onOnline = () => {
+      void syncWithCloud({ showSpinnerWhenClean: true });
+    };
+    const onOffline = () => {
+      setSyncStatus('offline');
+    };
+    const onForeground = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        return;
+      }
+      void syncWithCloud();
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('focus', onForeground);
+    document.addEventListener('visibilitychange', onForeground);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('focus', onForeground);
+      document.removeEventListener('visibilitychange', onForeground);
+    };
+  }, [syncWithCloud]);
+
+  // Real-time cross-device SSE listener
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    let source: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
+
+    const connect = () => {
+      if (disposed) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      source?.close();
+      source = new EventSource(`${apiBase}/api/workspace/events`);
+
+      source.addEventListener('workspace', (evt) => {
+        try {
+          const payload = JSON.parse((evt as MessageEvent).data) as {
+            state?: Partial<WorkspaceState> | null;
+            revision?: number;
+            clientId?: string | null;
+          };
+          if (!payload || !payload.state || !isValidWorkspaceState(payload.state)) return;
+          if (payload.clientId === SYNC_CLIENT_ID) return;
+          const rev =
+            typeof payload.revision === 'number' && Number.isFinite(payload.revision)
+              ? payload.revision
+              : 0;
+          if (rev <= syncRevisionRef.current && hasHydratedOnceRef.current) return;
+          if (syncPendingRef.current || syncInFlightRef.current) return;
+          hasHydratedOnceRef.current = true;
+          applyRemoteState(normalizeWorkspaceState(payload.state), rev);
+          setSyncStatus('synced');
+        } catch {
+          // Ignore malformed SSE payload
+        }
+      });
+
+      source.onerror = () => {
+        source?.close();
+        source = null;
+        if (!disposed && (typeof navigator === 'undefined' || navigator.onLine)) {
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(connect, 4500);
+        }
+      };
+    };
+
+    connect();
+    const onOnline = () => connect();
+    window.addEventListener('online', onOnline);
+
+    return () => {
+      disposed = true;
+      window.removeEventListener('online', onOnline);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      source?.close();
+    };
+  }, [apiBase, applyRemoteState]);
+
+  // Persist locally immediately (offline-first) and queue debounced cloud batch
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // Ignore quota errors
     }
-  }, [state]);
+
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
+
+    syncPendingRef.current = true;
+    setStoredPendingSync(true);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+
+    setSyncStatus('queued');
+    if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = setTimeout(() => {
+      void syncWithCloud();
+    }, 260);
+
+    return () => {
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+    };
+  }, [state, syncWithCloud]);
+
+  const handleRetrySync = useCallback(() => {
+    if (syncDebounceRef.current) {
+      clearTimeout(syncDebounceRef.current);
+      syncDebounceRef.current = null;
+    }
+    void syncWithCloud({ showSpinnerWhenClean: true });
+  }, [syncWithCloud]);
 
   // Focus search when opened
   useEffect(() => {
@@ -637,7 +868,15 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative isolate min-h-screen w-full pb-24">
+      <div
+        className="relative isolate min-h-screen w-full"
+        style={{
+          paddingTop: 'var(--kroma-safe-top)',
+          paddingLeft: 'var(--kroma-safe-left)',
+          paddingRight: 'var(--kroma-safe-right)',
+          paddingBottom: 'calc(6rem + var(--kroma-safe-bottom))',
+        }}
+      >
         <AmbientBackdrop theme={state.theme} />
 
         {/* Single-Page Centered Focus Shell — Zero Sidebar */}
@@ -645,7 +884,8 @@ export default function App() {
           {/* Fixed-Height Minimal Glass Top Bar with Smooth Sliding Date Strip */}
           <header
             ref={headerRef}
-            className="glass-panel specular-rim sticky top-3 z-30 h-[52px] overflow-hidden rounded-2xl px-2.5 sm:px-3.5"
+            className="glass-panel specular-rim sticky z-30 h-[52px] overflow-hidden rounded-2xl px-2.5 sm:px-3.5"
+            style={{ top: 'calc(0.75rem + var(--kroma-safe-top))' }}
           >
             <div className="relative h-full w-full">
               {/* Normal Header Content: Kroma | [Theme] [Category] [+] [⋯] */}
@@ -660,14 +900,19 @@ export default function App() {
                 aria-hidden={isDatedView}
                 className="absolute inset-0 flex items-center justify-between gap-2"
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
                   <KromaEmblem className="h-6.5 w-6.5 shrink-0" />
                   <h1
-                    className="font-display text-[17px] font-bold tracking-tight whitespace-nowrap"
+                    className="font-display pl-0.5 text-[17px] font-bold tracking-tight whitespace-nowrap"
                     style={{ color: 'var(--text-primary)' }}
                   >
                     Kroma
                   </h1>
+                  <CloudSyncIndicator
+                    status={syncStatus}
+                    onRetry={handleRetrySync}
+                    tabIndex={isDatedView ? -1 : 0}
+                  />
                 </div>
 
                 {/* Exact Requested Order: Light/Dark · Category · Plus · Three Dots */}
@@ -1562,8 +1807,11 @@ export default function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.96 }}
               transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-              className="glass-panel-strong fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-2.5 text-xs font-medium whitespace-nowrap"
-              style={{ color: 'var(--text-primary)' }}
+              className="glass-panel-strong fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-xl px-4 py-2.5 text-xs font-medium whitespace-nowrap"
+              style={{
+                color: 'var(--text-primary)',
+                bottom: 'calc(5rem + var(--kroma-safe-bottom))',
+              }}
             >
               <span>{undoEntry.label}</span>
               <button

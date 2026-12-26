@@ -1,0 +1,6 @@
+{
+  "name": "Kroma",
+  "description": "A sleek, glassmorphic single-page task workspace with infinite nested categories, drag-and-drop organization, pixel-art micro-details, and high-contrast chromium charcoal themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

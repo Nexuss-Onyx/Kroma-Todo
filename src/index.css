@@ -1,0 +1,218 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-pistachio: #f4f0a8;
+  --color-cherry: #a60043;
+}
+
+:root {
+  color-scheme: light;
+  /* Calm Monochrome Chromium Mist Light Mode — zero blinding white */
+  --bg-canvas: #c9cdd3;
+  --bg-canvas-secondary: #bec3ca;
+  --glass-surface: rgba(224, 227, 232, 0.72);
+  --glass-surface-strong: rgba(228, 231, 236, 0.88);
+  --popover-surface: #dde0e5;
+  --glass-surface-hover: rgba(206, 210, 217, 0.72);
+  --glass-inset: rgba(188, 193, 201, 0.45);
+  --border-hairline: rgba(18, 20, 24, 0.11);
+  --border-strong: rgba(18, 20, 24, 0.22);
+  --border-specular: rgba(255, 255, 255, 0.62);
+  --text-primary: #14161a;
+  --text-secondary: #343840;
+  --text-muted: #585f6b;
+  /* Monochrome interactive chrome tokens */
+  --chrome-solid: #181a1f;
+  --chrome-ink: #f4f4f5;
+  --chrome-soft: rgba(20, 22, 26, 0.08);
+  /* Signature brand & primary nav tokens (kept intentionally restrained) */
+  --accent-cherry: #a60043;
+  --accent-cherry-hover: #8d0039;
+  --accent-cherry-ink: #f4f0a8;
+  --accent-cherry-soft: rgba(166, 0, 67, 0.10);
+  --accent-pistachio: #f4f0a8;
+  --accent-pistachio-ink: #14161a;
+  --accent-pistachio-border: rgba(20, 22, 26, 0.22);
+  --accent-glow: rgba(166, 0, 67, 0.18);
+  --tree-line: rgba(18, 20, 24, 0.16);
+  --shadow-glass:
+    0 12px 30px -8px rgba(17, 20, 26, 0.12),
+    0 2px 6px rgba(17, 20, 26, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-float:
+    0 22px 48px -12px rgba(17, 20, 26, 0.20),
+    0 4px 12px -2px rgba(17, 20, 26, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.dark {
+  color-scheme: dark;
+  /* Calm Monochrome Chromium Charcoal Dark Mode — zero pure black */
+  --bg-canvas: #141619;
+  --bg-canvas-secondary: #101215;
+  --glass-surface: rgba(28, 30, 35, 0.74);
+  --glass-surface-strong: rgba(32, 35, 41, 0.88);
+  --popover-surface: #202228;
+  --glass-surface-hover: rgba(48, 51, 59, 0.66);
+  --glass-inset: rgba(16, 18, 22, 0.56);
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-specular: rgba(255, 255, 255, 0.13);
+  --text-primary: #f3f4f6;
+  --text-secondary: #c4c7ce;
+  --text-muted: #8b909a;
+  /* Monochrome interactive chrome tokens */
+  --chrome-solid: #eceef2;
+  --chrome-ink: #121417;
+  --chrome-soft: rgba(255, 255, 255, 0.09);
+  /* Signature brand & primary nav tokens (kept intentionally restrained) */
+  --accent-cherry: #a60043;
+  --accent-cherry-hover: #be0a53;
+  --accent-cherry-ink: #f4f0a8;
+  --accent-cherry-soft: rgba(255, 255, 255, 0.08);
+  --accent-pistachio: #f4f0a8;
+  --accent-pistachio-ink: #14161a;
+  --accent-pistachio-border: rgba(255, 255, 255, 0.24);
+  --accent-glow: rgba(244, 240, 168, 0.16);
+  --tree-line: rgba(255, 255, 255, 0.14);
+  --shadow-glass:
+    0 16px 36px -10px rgba(0, 0, 0, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-float:
+    0 24px 52px -12px rgba(0, 0, 0, 0.58),
+    0 6px 16px -4px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.11);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+
+  button,
+  [role="button"],
+  select,
+  input[type="date"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--chrome-solid);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Clean Optical Chromium Glass Surfaces */
+  .glass-panel {
+    position: relative;
+    background-color: var(--glass-surface);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-glass);
+    backdrop-filter: blur(20px) saturate(120%);
+    -webkit-backdrop-filter: blur(20px) saturate(120%);
+  }
+
+  .glass-panel-strong {
+    position: relative;
+    background-color: var(--glass-surface-strong);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-float);
+    backdrop-filter: blur(24px) saturate(125%);
+    -webkit-backdrop-filter: blur(24px) saturate(125%);
+  }
+
+  /* Crisp top-edge specular hairline for floating machined-glass bars */
+  .specular-rim {
+    position: relative;
+  }
+  .specular-rim::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16%;
+    right: 16%;
+    height: 1px;
+    pointer-events: none;
+    border-radius: 9999px;
+    background: var(--border-specular);
+    opacity: 0.7;
+  }
+
+  /* Solid opaque popover surface to avoid nested Chromium backdrop-filter bleed-through */
+  .glass-popover {
+    background-color: var(--popover-surface);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-float);
+  }
+
+  .glass-inset {
+    background: var(--glass-inset);
+    border: 1px solid var(--border-hairline);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Crisp pixel-art rendering for subtle micro-effects */
+  .pixel-art {
+    shape-rendering: crispEdges;
+    image-rendering: pixelated;
+  }
+
+  /* Single predictable, steady architectural pixel-dot pattern */
+  .pixel-dot-grid {
+    background-image: radial-gradient(currentColor 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
